@@ -1,75 +1,153 @@
-# 🌀 Delirium: RAG-Based Document Chatbot with Hallucination Detection
+# Delirium
 
-Upload a PDF, ask questions about it, and get an answer that is **fact-checked against the document**. Every statement in the answer is labelled as confirmed, not confirmed, or conflicting, with the supporting evidence and page numbers.
+Delirium is a Streamlit-based document question-answering application that uses retrieval-augmented generation (RAG) and claim-level hallucination detection.
 
-## How it works
+Upload a text-based PDF, ask a question, and Delirium will:
 
-| Module | File | What it does |
-|---|---|---|
-| 1. Document processing | `Module1/document_processor.py` | Extracts text with PyMuPDF, cleans it, and splits it into page-aware chunks |
-| 2. Retrieval | `Module2/retriever.py` | Embeds chunks (Sentence Transformers), searches them with FAISS, and re-ranks with keyword matching |
-| 3. Answer generation | `Module3/answer_generator.py` | Sends the question and retrieved passages to an LLM through an OpenAI-compatible REST API |
-| 4. Hallucination detection | `Module4/hallucination_detector.py` | Splits the answer into claims and checks each one against the evidence using Natural Language Inference (NLI) |
-| Interface | `Module4/app.py` | Streamlit chat interface |
+1. Extract and chunk the PDF content.
+2. Retrieve the passages most relevant to the question.
+3. Generate an answer through an OpenAI-compatible chat API.
+4. Split the answer into claims and verify each claim against the retrieved document evidence.
+5. Display confirmed, conflicting, mixed, or not-confirmed statements with page references.
 
-Pipeline: `PDF → chunks → embeddings + FAISS → retrieved passages → LLM answer → claim-by-claim verification`
+## Project structure
 
-## Setup
+| Path | Purpose |
+|---|---|
+| `Module1/document_processor.py` | Validates PDFs, extracts text with PyMuPDF, cleans it, and creates page-aware chunks |
+| `Module2/retriever.py` | Creates MiniLM embeddings, builds an exact FAISS index, and performs hybrid semantic/keyword retrieval |
+| `Module3/answer_generator.py` | Builds the grounded prompt and calls an OpenAI-compatible LLM |
+| `Module4/hallucination_detector.py` | Extracts answer claims and verifies them with an NLI model |
+| `Module4/app.py` | Streamlit chat interface |
+| `evaluate.py` | Measures retrieval and claim-verification accuracy |
+| `eval/` | Optional labelled CSV data for evaluation |
+| `uploads/` | Uploaded PDFs used by the application |
 
-Python 3.10+ is required. Python 3.12 is recommended.
+There are also small Streamlit entry points for the individual modules:
 
-```bash
+- `Module1/app.py`
+- `Module2/app.py`
+- `Module3/app.py`
+- `Module4/app.py`
+
+## Requirements
+
+- Python 3.10 or newer
+- Internet access for the first Hugging Face model downloads
+- An API key and model from an OpenAI-compatible provider
+
+The main dependencies are PyMuPDF, Streamlit, Sentence Transformers, FAISS, Transformers, PyTorch, python-dotenv, NumPy, and the OpenAI Python client.
+
+## Installation
+
+Clone the repository and create a virtual environment:
+
+```powershell
 git clone https://github.com/neewin/delirium.git
 cd delirium
-python -m venv venv
-venv\Scripts\activate          # Windows (use: source venv/bin/activate on Linux/Mac)
+py -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
-python download_models.py      # downloads the models once
 ```
 
-Copy `.env.example` to `.env` and fill it in:
+## Configuration
+
+Create a `.env` file in the project root:
 
 ```text
 LLM_API_KEY=your_api_key
 LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
-LLM_MODEL=model_id_from_your_provider
+LLM_MODEL=your_model_id
 NLI_MODEL=MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
 ```
 
-- Any OpenAI-compatible provider works (Gemini is used in development). Copy the exact model ID from the provider's documentation.
-- `NLI_MODEL` is optional. Remove it to use the smaller default (`cross-encoder/nli-deberta-v3-small`).
-- Never commit `.env`. It is listed in `.gitignore`.
+Environment variables:
 
-## Run
+- `LLM_API_KEY`: API key for the OpenAI-compatible provider.
+- `LLM_BASE_URL`: Provider chat-completions API base URL.
+- `LLM_MODEL`: Exact model ID expected by the provider.
+- `NLI_MODEL`: Optional Hugging Face cross-encoder used for claim verification. If omitted, Delirium uses `cross-encoder/nli-deberta-v3-small`.
 
-```bash
+Do not commit `.env`. It is included in `.gitignore`.
+
+The application uses Hugging Face's offline mode by default. To allow model downloads from the application process, set `ALLOW_MODEL_DOWNLOAD=1`.
+
+## Running the application
+
+From the project root:
+
+```powershell
 streamlit run Module4/app.py --server.fileWatcherType none
 ```
 
-1. Upload a PDF in the sidebar and click **Process document**.
-2. Ask a question in the chat box.
-3. Read the answer, the colour-coded statements, and the evidence behind each verdict. Turn on **Show technical scores** in the sidebar for the raw model scores.
+Open the URL displayed by Streamlit, then:
 
-## Testing and evaluation
+1. Upload a PDF in the sidebar.
+2. Select **Process document**.
+3. Enter a question in the chat.
+4. Review the answer, verification summary, supporting passages, and source page numbers.
 
-```bash
-python Module4/test_hallucination_detector.py     # unit tests (no model download)
-python evaluate.py --pdf uploads/your_file.pdf --claims eval/forensics_claims.csv --questions eval/forensics_questions.csv --top-k 5
+Enable **Show technical scores** in the sidebar to view similarity and NLI scores for each evidence passage.
+
+## How verification works
+
+For every generated factual sentence:
+
+- The detector retrieves the closest sentences from the document.
+- A cross-encoder NLI model calculates entailment, contradiction, and neutral scores.
+- Similarity is used to select evidence, not to determine the final verdict.
+- A claim is reported as:
+  - Confirmed
+  - Conflicting
+  - Not confirmed
+  - Mixed/conflicting evidence
+
+Verification is an automated estimate. “Not confirmed” means the supplied document did not provide enough support for the claim; it does not prove that the claim is false.
+
+## Testing
+
+Run the focused unit tests:
+
+```powershell
+python Module1/test_processor.py
+python Module2/test_retriever.py
+python Module3/test_answer_generator.py
+python Module4/test_hallucination_detector.py
+python Module4/test_evaluate.py
 ```
 
-`evaluate.py` reports retrieval accuracy (hit@k, MRR) and fact-checker accuracy (precision, recall, F1, confusion matrix, hallucination catch rate) on claims you label yourself. Add your own CSV files for other PDFs.
+The tests use mocked dependencies or fake data where appropriate. Loading a live NLI model is optional and is not required for the normal mocked test suite.
+
+## Evaluation
+
+Place labelled CSV files in `eval/`, then run:
+
+```powershell
+python evaluate.py --pdf uploads\your_file.pdf --claims eval\claims.csv --questions eval\questions.csv --top-k 5
+```
+
+The evaluation script reports:
+
+- Retrieval hit-at-1/3/5 and MRR for hybrid and semantic-only search
+- Claim-verification accuracy
+- Macro F1
+- Per-class precision, recall, and F1
+- Confusion matrix
+- Hallucination catch rate
+- False-alarm rate
+
+CSV claim rows require `claim` and `expected` columns. Question rows require `question` and `expected_pages`.
 
 ## Limitations
 
-- The fact-check is an automated estimate and can be wrong. "Not confirmed" means the document does not confirm the statement, not that it is false.
-- NLI models can misjudge list-style passages, paraphrases and heavily hedged statements.
-- Only text-based PDFs are supported (no OCR for scanned documents).
-- Thresholds are starting values and are not calibrated on a large dataset.
-
-## Tech stack
-
-Python, Streamlit, PyMuPDF, Sentence Transformers, FAISS, Hugging Face Transformers, an OpenAI-compatible LLM API (Gemini).
+- Scanned PDFs and image-only PDFs require OCR before processing.
+- The detector does not verify information outside the supplied document.
+- NLI thresholds are starting values and may need calibration for another domain.
+- Very complex or compound sentences can be less reliable than short, single-fact claims.
+- API usage depends on the selected provider's availability and pricing.
 
 ## Author
 
-Neewin Chandran K, MCA, Vidya Academy of Science and Technology, Thrissur
+Neewin Chandran K  
+MCA, Vidya Academy of Science and Technology, Thrissur
