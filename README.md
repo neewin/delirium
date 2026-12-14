@@ -19,9 +19,10 @@ Upload a text-based PDF, ask a question, and Delirium will:
 | `Module3/answer_generator.py` | Builds the grounded prompt and calls an OpenAI-compatible LLM |
 | `Module4/hallucination_detector.py` | Extracts answer claims and verifies them with an NLI model |
 | `Module4/app.py` | Streamlit chat interface |
-| `evaluate.py` | Measures retrieval and claim-verification accuracy |
-| `eval/` | Optional labelled CSV data for evaluation |
-| `uploads/` | Uploaded PDFs used by the application |
+| `uploads/` | Runtime storage for uploaded PDFs; created automatically and ignored by Git |
+| `data/` | Generated FAISS indexes and metadata; ignored by Git |
+| `eval/` | Optional local labelled CSV data for evaluation; ignored by Git |
+| `eval_output*/` | Optional evaluation reports and generated output; ignored by Git |
 
 There are also small Streamlit entry points for the individual modules:
 
@@ -114,7 +115,6 @@ python Module1/test_processor.py
 python Module2/test_retriever.py
 python Module3/test_answer_generator.py
 python Module4/test_hallucination_detector.py
-python Module4/test_evaluate.py
 ```
 
 The tests use mocked dependencies or fake data where appropriate. Loading a live NLI model is optional and is not required for the normal mocked test suite.
@@ -127,6 +127,8 @@ Place labelled CSV files in `eval/`, then run:
 python evaluate.py --pdf uploads\your_file.pdf --claims eval\claims.csv --questions eval\questions.csv --top-k 5
 ```
 
+`evaluate.py`, `test_evaluate.py`, `diag_nli.py`, `eval/`, `eval_output/`, `eval_output_base/`, `eval_output_fp32/`, `uploads/`, and `data/` are local or generated files and are excluded from Git. Do not expect these paths to be present in a fresh clone unless they are created locally or provided separately.
+
 The evaluation script reports:
 
 - Retrieval hit-at-1/3/5 and MRR for hybrid and semantic-only search
@@ -138,6 +140,21 @@ The evaluation script reports:
 - False-alarm rate
 
 CSV claim rows require `claim` and `expected` columns. Question rows require `question` and `expected_pages`.
+
+## Local and generated files
+
+The following files and directories are intentionally not committed:
+
+- `.env` - API credentials and provider configuration
+- `venv/` - The local Python virtual environment
+- `__pycache__/` and `*.py[cod]` - Python bytecode and cache files
+- `uploads/` - PDFs uploaded through the application
+- `data/` - Generated FAISS indexes and retrieval metadata
+- `eval/` - Local labelled evaluation datasets
+- `eval_output/`, `eval_output_base/`, and `eval_output_fp32/` - Generated evaluation results
+- `diag_nli.py`, `evaluate.py`, and `test_evaluate.py` - Local diagnostic and evaluation scripts
+
+Create these files and directories locally as needed, and keep secrets in `.env` rather than source-controlled files.
 
 ## Limitations
 
